@@ -31,7 +31,8 @@ pub const BLOOM_FILTER_DEFAULT_PROBABILITY: f64 = 0.00057;
 /// Most distinct key hashes a builder records exactly. Two Bloom filters
 /// can only be compared block by block, and once each holds a few thousand
 /// keys almost every block pair overlaps, so disjoint writers would conflict.
-pub const EXACT_KEY_SET_MAX_KEYS: usize = 1 << 20;
+// Measurement build: large enough for a 32-generation compaction pass.
+pub const EXACT_KEY_SET_MAX_KEYS: usize = 1 << 23;
 
 /// Key value for conflict detection.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

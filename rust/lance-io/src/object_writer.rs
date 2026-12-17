@@ -124,6 +124,33 @@ pub struct ObjectWriter {
     single_put_mode: PutMode,
     // TODO: use constant size to support R2
     use_constant_size_upload_parts: bool,
+    early_create: Option<tokio::task::JoinHandle<UploadResult<Box<dyn MultipartUpload>>>>,
+}
+
+fn exp_env_bytes(name: &str) -> Option<usize> {
+    std::env::var(name)
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+}
+
+fn exp_early_create_bytes() -> Option<usize> {
+    static V: OnceLock<Option<usize>> = OnceLock::new();
+    *V.get_or_init(|| exp_env_bytes("LANCE_EXP_EARLY_CREATE_BYTES"))
+}
+
+fn exp_single_put_max_bytes() -> Option<usize> {
+    static V: OnceLock<Option<usize>> = OnceLock::new();
+    *V.get_or_init(|| exp_env_bytes("LANCE_EXP_SINGLE_PUT_MAX_BYTES"))
+}
+
+fn abort_early_create(handle: tokio::task::JoinHandle<UploadResult<Box<dyn MultipartUpload>>>) {
+    if let Ok(runtime) = Handle::try_current() {
+        runtime.spawn(async move {
+            if let Ok(Ok(mut upload)) = handle.await {
+                let _ = upload.abort().await;
+            }
+        });
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -403,9 +430,12 @@ impl ObjectWriter {
             cursor: 0,
             upload_parallelism,
             path: Arc::new(path.clone()),
-            buffer: Vec::with_capacity(initial_upload_size()),
+            buffer: Vec::with_capacity(
+                initial_upload_size().max(exp_single_put_max_bytes().unwrap_or(0)),
+            ),
             single_put_mode: PutMode::Overwrite,
             use_constant_size_upload_parts: object_store.use_constant_size_upload_parts,
+            early_create: None,
         })
     }
 
@@ -558,6 +588,9 @@ impl ObjectWriter {
 
 impl Drop for ObjectWriter {
     fn drop(&mut self) {
+        if let Some(handle) = self.early_create.take() {
+            abort_early_create(handle);
+        }
         // If there is a multipart upload started but not finished, we should abort it.
         if matches!(self.state, UploadState::InProgress { .. }) {
             // Take ownership of the state.
@@ -609,8 +642,49 @@ impl AsyncWrite for ObjectWriter {
             // through a Pin.
             let mut_self = &mut *self;
 
+            if let UploadState::Started(store) = &mut_self.state
+                && mut_self.early_create.is_none()
+                && exp_early_create_bytes().is_some_and(|t| mut_self.buffer.len() >= t)
+                && mut_self.buffer.len() < mut_self.buffer.capacity()
+            {
+                let path = mut_self.path.clone();
+                let store = store.clone();
+                let diagnostics = mut_self.diagnostics.clone();
+                mut_self.early_create =
+                    Some(tokio::spawn(async move {
+                        let started_at = Instant::now();
+                        diagnostics
+                        .run(CopyOperation::CreateMultipart, store.put_multipart(path.as_ref()))
+                        .await
+                        .map_err(|source| {
+                            UploadFailure::new(
+                                format!(
+                                    "failed to create multipart upload for {path} after {:?} ({})",
+                                    started_at.elapsed(),
+                                    upload_settings()
+                                ),
+                                source,
+                            )
+                        })
+                    }));
+            }
+
             // Instantiate next request, if available.
             if mut_self.buffer.capacity() == mut_self.buffer.len() {
+                if matches!(mut_self.state, UploadState::Started(_))
+                    && let Some(handle) = mut_self.early_create.take()
+                {
+                    let path = mut_self.path.clone();
+                    mut_self.state = UploadState::CreatingUpload(Box::pin(async move {
+                        match handle.await {
+                            Ok(result) => result,
+                            Err(err) => Err(UploadFailure::from_task(
+                                format!("multipart upload creation for {path} did not complete"),
+                                err,
+                            )),
+                        }
+                    }));
+                }
                 match &mut mut_self.state {
                     UploadState::Started(store) => {
                         let path = mut_self.path.clone();
@@ -726,6 +800,9 @@ impl AsyncWrite for ObjectWriter {
                 | UploadState::PuttingSingle(_)
                 | UploadState::Completing(_) => return Poll::Pending,
                 UploadState::Started(_) => {
+                    if let Some(handle) = mut_self.early_create.take() {
+                        abort_early_create(handle);
+                    }
                     // If we didn't start a multipart upload, we can just do a single put.
                     let part = std::mem::take(&mut mut_self.buffer);
                     let path = mut_self.path.clone();

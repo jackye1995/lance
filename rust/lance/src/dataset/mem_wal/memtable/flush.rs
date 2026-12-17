@@ -673,8 +673,33 @@ impl MemTableFlusher {
             }
         }
 
-        let reader =
-            RecordBatchIterator::new(batches.into_iter().map(Ok), memtable.schema().clone());
+        let concat_rows = std::env::var("LANCE_EXP_FLUSH_CONCAT_ROWS")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|rows| *rows > 0);
+        let mut groups: Vec<Vec<RecordBatch>> = Vec::new();
+        let mut group_rows = 0;
+        for batch in batches {
+            let start_new = match (concat_rows, groups.last()) {
+                (Some(limit), Some(_)) => group_rows + batch.num_rows() > limit,
+                (None, _) | (_, None) => true,
+            };
+            if start_new {
+                groups.push(Vec::new());
+                group_rows = 0;
+            }
+            group_rows += batch.num_rows();
+            groups.last_mut().expect("a group was pushed").push(batch);
+        }
+        let schema = memtable.schema().clone();
+        let concat_schema = schema.clone();
+        let reader = RecordBatchIterator::new(
+            groups.into_iter().map(move |group| match group.as_slice() {
+                [batch] => Ok(batch.clone()),
+                _ => arrow_select::concat::concat_batches(&concat_schema, &group),
+            }),
+            schema,
+        );
         let dataset = match self
             .write_generation(&uri, preassigned_data_file_name, storage_version, reader)
             .await

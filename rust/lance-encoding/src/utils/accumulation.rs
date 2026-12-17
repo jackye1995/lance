@@ -236,7 +236,7 @@ impl AccumulationQueue {
         self.num_rows += num_rows;
         self.current_bytes = self
             .current_bytes
-            .saturating_add(array.get_array_memory_size() as u64)
+            .saturating_add(self.accounted_bytes(array.as_ref()))
             .saturating_add(extra_bytes);
         self.buffered_arrays.push(array);
         if (is_full || self.current_bytes > self.cache_bytes)
@@ -286,7 +286,7 @@ impl AccumulationQueue {
         self.num_rows += num_rows;
         self.current_bytes = self
             .current_bytes
-            .saturating_add(array.get_array_memory_size() as u64)
+            .saturating_add(self.accounted_bytes(array.as_ref()))
             .saturating_add(extra_bytes);
         self.buffered_arrays.push(array);
         if let Some(page) = self.take_page(true) {
@@ -317,6 +317,15 @@ impl AccumulationQueue {
                 row_number,
                 num_rows,
             ))
+        }
+    }
+
+    /// A borrowed array can share an allocation with other columns, such as an
+    /// IPC message body, so it is charged for the bytes its buffers cover.
+    fn accounted_bytes(&self, array: &dyn Array) -> u64 {
+        match flat_copy_sizes(array) {
+            Some((copied_bytes, _)) if self.keep_original_array => copied_bytes as u64,
+            _ => array.get_array_memory_size() as u64,
         }
     }
 

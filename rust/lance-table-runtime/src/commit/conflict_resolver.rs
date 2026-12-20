@@ -310,7 +310,7 @@ pub(crate) mod message;
 mod overlay_rebase;
 mod staged_update;
 
-use overlay_rebase::OverlayEvent;
+use overlay_rebase::{OverlayEvent, RowRemoval};
 
 impl<'a> TransactionRebase<'a> {
     #[track_caller]

@@ -105,6 +105,7 @@ impl<'a> TransactionRebase<'a> {
                     reuse: Default::default(),
                     staged_replay: false,
                     same_name_rebased: false,
+                    overlay_events: Vec::new(),
                 })
             }
             Operation::Delete {
@@ -154,6 +155,7 @@ impl<'a> TransactionRebase<'a> {
                         reuse: Default::default(),
                         staged_replay: false,
                         same_name_rebased: false,
+                        overlay_events: Vec::new(),
                     });
                 }
 
@@ -177,6 +179,7 @@ impl<'a> TransactionRebase<'a> {
                     reuse: Default::default(),
                     staged_replay: false,
                     same_name_rebased: false,
+                    overlay_events: Vec::new(),
                 };
                 if rebase.row_history.is_some() {
                     rebase.validate_row_rewrite(inserted_row_count);
@@ -222,6 +225,7 @@ impl<'a> TransactionRebase<'a> {
                     reuse,
                     staged_replay: false,
                     same_name_rebased: false,
+                    overlay_events: Vec::new(),
                 })
             }
             Operation::DataReplacement { replacements, .. } => {
@@ -247,9 +251,10 @@ impl<'a> TransactionRebase<'a> {
                     reuse: Default::default(),
                     staged_replay: false,
                     same_name_rebased: false,
+                    overlay_events: Vec::new(),
                 })
             }
-            Operation::DataOverlay { groups } => {
+            Operation::DataOverlay { groups, .. } => {
                 let modified_fragment_ids =
                     groups.iter().map(|g| g.fragment_id).collect::<HashSet<_>>();
                 let initial_fragments =
@@ -272,6 +277,7 @@ impl<'a> TransactionRebase<'a> {
                     reuse: Default::default(),
                     staged_replay: false,
                     same_name_rebased: false,
+                    overlay_events: Vec::new(),
                 })
             }
             Operation::Merge { fragments, .. } => {
@@ -296,6 +302,7 @@ impl<'a> TransactionRebase<'a> {
                     reuse: Default::default(),
                     staged_replay: false,
                     same_name_rebased: false,
+                    overlay_events: Vec::new(),
                 })
             }
             // An unrecognized operation cannot be rebased: we don't know what it touches.

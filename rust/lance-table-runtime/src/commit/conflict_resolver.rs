@@ -121,6 +121,10 @@ pub struct TransactionRebase<'a> {
     /// finish then refuses it if one of its new segments covers a fragment
     /// removed since the read, which a retry would leave out of its coverage.
     same_name_rebased: bool,
+    /// For a DataOverlay: the commits since its read version that moved,
+    /// removed, or changed inputs of covered rows, in commit order, replayed by
+    /// `finish_data_overlay`.
+    overlay_events: Vec<OverlayEvent>,
 }
 
 /// The fragments a CreateIndex read, and the data files that replacements
@@ -303,7 +307,10 @@ mod check;
 mod finish;
 mod init;
 pub(crate) mod message;
+mod overlay_rebase;
 mod staged_update;
+
+use overlay_rebase::OverlayEvent;
 
 impl<'a> TransactionRebase<'a> {
     #[track_caller]

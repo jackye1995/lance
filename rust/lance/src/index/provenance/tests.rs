@@ -2262,12 +2262,10 @@ async fn test_restamped_staged_btree_rejects_stale_coverage_after_overlay(
         };
         let dataset = Dataset::commit(
             WriteDestination::Dataset(Arc::new(dataset)),
-            Operation::DataOverlay {
-                groups: vec![DataOverlayGroup {
-                    fragment_id: 0,
-                    overlays: vec![overlay],
-                }],
-            },
+            Operation::data_overlay(vec![DataOverlayGroup {
+                fragment_id: 0,
+                overlays: vec![overlay],
+            }]),
             Some(read_version),
             None,
             None,
@@ -2443,12 +2441,10 @@ async fn commit_single_int32_overlay(
     };
     Dataset::commit(
         WriteDestination::Dataset(Arc::new(dataset)),
-        Operation::DataOverlay {
-            groups: vec![DataOverlayGroup {
-                fragment_id,
-                overlays: vec![overlay],
-            }],
-        },
+        Operation::data_overlay(vec![DataOverlayGroup {
+            fragment_id,
+            overlays: vec![overlay],
+        }]),
         Some(read_version),
         None,
         None,
